@@ -237,10 +237,11 @@ class MackChainladder(Chainladder):
             (Total,)  1475.539173
         """
         X_new = super().predict(X, sample_weight)
-        X_new.sigma_ = getattr(X_new, "sigma_", self.X_.sigma_)
-        X_new.std_err_ = getattr(X_new, "std_err_", self.X_.std_err_)
+        sigma, std_err, w = self._align_fit_to(X_new)
+        X_new.sigma_ = getattr(X_new, "sigma_", sigma)
+        X_new.std_err_ = getattr(X_new, "std_err_", std_err)
         X_new.average_ = getattr(X_new, "average_", self.X_.average_)
-        X_new.w_ = getattr(X_new, "w_", self.X_.w_)
+        X_new.w_ = getattr(X_new, "w_", w)
         # The Mack recursion multiplies cumulative amounts, so the risk
         # estimates use a cumulative copy of X_new.
         X_cum = X_new.incr_to_cum()
@@ -255,6 +256,27 @@ class MackChainladder(Chainladder):
         X_new.total_mack_std_err_ = self._get_total_mack_std_err_(X_new)
         X_new.mack_std_err_ = (X_new.parameter_risk_**2 + X_new.process_risk_**2).sqrt()
         return X_new
+
+    def _align_fit_to(self, X_new):
+        """
+        Return the fitted ``sigma_``, ``std_err_`` and ``w_`` restricted to
+        the index rows and origins of ``X_new``, so that ``predict`` works on
+        a slice of the training triangle (gh-1762). Origins of ``X_new`` that
+        are not in the fit get a weight of 1.
+        """
+        import pandas as pd
+
+        sigma, std_err, w = self.X_.sigma_, self.X_.std_err_, self.X_.w_
+        if len(self.X_.index) > 1:
+            keys = self.X_.key_labels
+            idx = pd.MultiIndex.from_frame(self.X_.index[keys]).get_indexer(
+                pd.MultiIndex.from_frame(X_new.index[keys])
+            )
+            if (idx >= 0).all():
+                sigma, std_err, w = sigma.iloc[idx], std_err.iloc[idx], w[idx]
+        org = pd.Index(self.X_.odims).get_indexer(X_new.odims)
+        w = np.where((org >= 0)[None, None, :, None], w[:, :, org], 1.0)
+        return sigma, std_err, w
 
     @property
     def full_std_err_(self):

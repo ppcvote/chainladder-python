@@ -534,3 +534,36 @@ def test_total_std_errs_on_bootstrap_samples(raa, clrd):
         [64969.03606442, 101860.40461743],
         rtol=1e-9,
     )
+
+
+def test_mack_predict_on_slice_of_fit(raa, clrd):
+    """
+    predict works on an origin or index slice of the fitted triangle
+    (gh-1762), as Chainladder.predict does, and gives each origin and index
+    row the values of the fit.
+
+    It used to raise ValueError because sigma_, std_err_ and w_ kept the
+    shape of the fitted triangle. The dropped link ratio puts a 0 in w_ for
+    1985, so full_std_err_ checks that w_ is sliced by origin, not cut.
+    """
+    attrs = ["parameter_risk_", "process_risk_", "mack_std_err_", "full_std_err_"]
+
+    def assert_slice_matches(model, X, key):
+        predicted = model.predict(X.iloc[key])
+        assert np.isfinite(predicted.total_mack_std_err_.values).all()
+        for attr in attrs:
+            np.testing.assert_allclose(
+                getattr(predicted, attr).set_backend("numpy").values,
+                getattr(model, attr).iloc[key].set_backend("numpy").values,
+                equal_nan=True,
+                err_msg=attr,
+            )
+
+    dev = cl.Development(drop=("1985", 12)).fit_transform(raa)
+    model = cl.MackChainladder().fit(dev)
+    assert_slice_matches(model, raa, (..., slice(3, None), slice(None)))
+    assert_slice_matches(model, raa, (..., slice(None, 7), slice(None)))
+
+    lob = clrd["CumPaidLoss"].groupby("LOB").sum()
+    lob_model = cl.MackChainladder().fit(lob)
+    assert_slice_matches(lob_model, lob, slice(1, 3))
