@@ -1061,13 +1061,21 @@ def model_diagnostics(
     -------
     Triangle with relevant figures as columns, including
     - ``Latest``: Cumulative value at the latest valuation date, equivalent to ``latest_diagonal``
-    - ``Month/Quarter/Year Incremental``: Actual emergence between the latest valuation and the one prior valuation date
+    - ``Month Incremental``: Actual emergence in the month of the latest valuation date; only for monthly development grain
+    - ``Quarter Incremental``: Actual emergence from the start of the calendar quarter of the latest valuation date through that date (quarter-to-date); 0 for semi-annual and annual development grains
+    - ``Year Incremental``: Actual emergence from the start of the calendar year of the latest valuation date through that date (year-to-date)
     - ``LDF``: Age-to-age loss development factor to the next development/valuation period (from ``ldf_``); ignored if ``groupby`` is supplied
     - ``CDF``: Cumulative loss development factor from current age to ultimate (from ``cdf_``); ignored if ``groupby`` is supplied
     - ``Ultimate``: Projected ultimate loss from the fitted IBNR model (``ultimate_``)
     - ``IBNR``: Ultimate - Latest
     - ``Run Off 1/2/3...``: Expected incremental emergence in successive future valuation periods (from ``full_expectation_``)
     - ``Apriori``: Expected ultimate for Benktander family of methods (from ``expectation_``)
+
+    ``Quarter Incremental`` and ``Year Incremental`` equal the change since the prior
+    quarter-end or year-end valuation only when the latest valuation date is itself a
+    quarter-end or year-end. For example, at a 2006-03-31 valuation
+    ``Year Incremental`` holds only the 2006Q1 emergence, not the emergence since
+    2005-03-31.
 
     Columns from the original Triangle are cross-joined into the index.
     ``Measure`` will contain all the columns from the original Triangle.
