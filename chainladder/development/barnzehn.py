@@ -2,6 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import warnings
+
 import numpy as np
 import pandas as pd
 from chainladder import options
@@ -160,6 +162,7 @@ class BarnettZehnwirth(TweedieGLM):
         if max(X.shape[:2]) > 1:
             raise ValueError("Only single index/column triangles are supported")
         tri = X.cum_to_incr().log()
+        sample_weight = self._exclude_nonpositive(X, sample_weight)
         response = X.columns[0] if not self.response else self.response
         if not self.formula:
             self.formula = ptf_formula(
@@ -192,6 +195,32 @@ class BarnettZehnwirth(TweedieGLM):
         self.model_.triangle_ml_ = self.model_.triangle_ml_.exp()
         self.model_.triangle_ml_.is_cumulative = False
         return self
+
+    @staticmethod
+    def _exclude_nonpositive(X, sample_weight=None):
+        """
+        Zero and negative incrementals have no log. Give them a weight of 0,
+        with a warning, so that they stay out of the fit (gh-1765).
+        """
+        cum = X.incr_to_cum().set_backend("numpy")
+        incr = np.diff(np.nan_to_num(cum.values), axis=3, prepend=0)
+        nonpositive = ~np.isnan(cum.values) & (incr <= 0)
+        if not nonpositive.any():
+            return sample_weight
+        cells = [
+            f"({cum.origin[o]}, {cum.development[d]})"
+            for o, d in zip(*np.nonzero(nonpositive[0, 0]))
+        ]
+        warnings.warn(
+            "BarnettZehnwirth fits the log of incremental amounts, so it leaves "
+            "out the zero or negative incrementals at (origin, development) "
+            f"{', '.join(cells)}."
+        )
+        weight = cum.copy()
+        weight.values = np.where(nonpositive, 0.0, 1.0)
+        if sample_weight is not None:
+            weight = weight * sample_weight.set_backend("numpy").values
+        return weight
 
     def transform(self, X):
         """

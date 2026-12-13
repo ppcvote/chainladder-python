@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import chainladder as cl
 import pytest
@@ -152,3 +154,42 @@ def test_bz_2008():
             0.1464,
         ])
     )
+
+
+def _set_incremental(tri, origin, development, value):
+    incr = tri.cum_to_incr().set_backend("numpy")
+    values = incr.values.copy()
+    values[
+        0,
+        0,
+        list(incr.origin.astype(str)).index(origin),
+        list(incr.development).index(development),
+    ] = value
+    incr.values = values
+    return incr.incr_to_cum()
+
+
+@pytest.mark.parametrize(
+    "origin, development, value",
+    [("1982", 84, None), ("1983", 48, 0.0)],
+)
+def test_bz_excludes_nonpositive_incrementals(raa, origin, development, value):
+    """
+    A zero or negative incremental has no log, so BarnettZehnwirth leaves it
+    out of the fit with a warning (gh-1765). It used to enter the regression
+    as log value 0 with weight 1, as if the incremental were 1. raa has the
+    negative incremental -103 at 1982, age 84.
+    """
+    tri = raa if value is None else _set_incremental(raa, origin, development, value)
+    formula = "C(origin)+C(development)"
+    with pytest.warns(UserWarning, match=f"{origin}.*{development}"):
+        model = cl.BarnettZehnwirth(formula=formula).fit(tri)
+    dropped = cl.BarnettZehnwirth(formula=formula, drop=(origin, development)).fit(tri)
+    np.testing.assert_allclose(model.coef_.values, dropped.coef_.values)
+
+
+def test_bz_positive_incrementals_do_not_warn(raa):
+    tri = _set_incremental(raa, "1982", 84, 103.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        cl.BarnettZehnwirth(formula="C(origin)+C(development)").fit(tri)
